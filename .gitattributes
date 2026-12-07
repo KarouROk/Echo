@@ -1,0 +1,25 @@
+# Use consistent text line endings across platforms.
+* text=auto eol=lf
+
+# Treat media and model files as binary.
+*.wav binary
+*.flac binary
+*.mp3 binary
+*.ogg binary
+*.m4a binary
+*.aac binary
+*.aif binary
+*.aiff binary
+*.opus binary
+*.pt binary
+*.pth binary
+*.ckpt binary
+*.onnx binary
+*.safetensors binary
+
+# Model weights
+*.pt binary
+*.pth binary
+*.ckpt binary
+*.onnx binary
+*.safetensors binary

@@ -1,0 +1,29 @@
+"""Smoke tests that keep the planned package boundaries importable."""
+
+from importlib import import_module
+
+import pytest
+
+
+MODULES = (
+    "echo.datasets.mimii",
+    "echo.audio.io",
+    "echo.audio.segmentation",
+    "echo.features.mfcc",
+    "echo.features.log_mel",
+    "echo.models.isolation_forest",
+    "echo.models.autoencoder",
+    "echo.models.scoring",
+    "echo.training.baseline",
+    "echo.training.autoencoder",
+    "echo.evaluation.metrics",
+    "echo.evaluation.localization",
+    "echo.inference.predictor",
+    "echo.inference.api",
+)
+
+
+@pytest.mark.parametrize("module_name", MODULES)
+def test_architecture_module_is_importable(module_name: str) -> None:
+    module = import_module(module_name)
+    assert module.__doc__

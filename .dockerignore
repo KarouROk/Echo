@@ -8,6 +8,6 @@ __pycache__
 .DS_Store
 data/raw
 data/interim
- data/processed
+data/processed
 artifacts
 outputs

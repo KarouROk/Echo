@@ -4,7 +4,6 @@ from importlib import import_module
 
 import pytest
 
-
 MODULES = (
     "echo.datasets.mimii",
     "echo.audio.io",

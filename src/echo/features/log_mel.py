@@ -26,3 +26,14 @@ def log_mel(frames: np.ndarray, sample_rate: int, cfg: FeatureConfig) -> np.ndar
         power=2.0,
     )
     return librosa.power_to_db(mel, ref=1.0, top_db=None).astype(np.float32)
+
+
+def mel_band_centres(cfg: FeatureConfig, sample_rate: int) -> np.ndarray:
+    """Centre frequency in Hz of each mel band, to report bands in human units."""
+    fmax = min(cfg.fmax, sample_rate / 2)
+    return librosa.mel_frequencies(n_mels=cfg.n_mels + 2, fmin=cfg.fmin, fmax=fmax)[1:-1]
+
+
+def top_bands(band_scores: np.ndarray, centres: np.ndarray, k: int = 3) -> list[float]:
+    """Centre frequencies of the ``k`` highest-scoring bands, highest first."""
+    return [round(float(centres[i]), 1) for i in np.argsort(band_scores)[::-1][:k]]

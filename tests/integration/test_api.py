@@ -33,7 +33,7 @@ def wav_bytes(seconds: float = 2.0, sr: int = 16_000) -> bytes:
 
 
 def client(predictor, **settings) -> TestClient:
-    return TestClient(create_app(Settings(model_dir="unused", **settings), predictor))
+    return TestClient(create_app(Settings(**settings), predictor))
 
 
 def test_predictor_on_anomalous_file(predictor, toy_mimii):
@@ -47,7 +47,7 @@ def test_predictor_on_anomalous_file(predictor, toy_mimii):
 
 def test_health_and_model(predictor):
     c = client(predictor)
-    assert c.get("/health").json() == {"status": "ok"}
+    assert c.get("/health").json()["status"] == "ok"
     info = c.get("/model").json()
     assert info["kind"] == "gmm"
     assert set(info["thresholds"]) == {"clip", "frame"}
@@ -77,3 +77,82 @@ def test_api_key_required_when_configured(predictor):
     assert c.get("/model").status_code == 401
     assert c.get("/model", headers={"X-API-Key": "wrong"}).status_code == 401
     assert c.get("/model", headers={"X-API-Key": "s3cret"}).status_code == 200
+
+
+def test_dashboard_is_served(predictor):
+    r = client(predictor).get("/")
+    assert r.status_code == 200 and "ECHO" in r.text
+
+
+def test_health_reports_capabilities():
+    c = TestClient(create_app(Settings(api_key="k")))
+    assert c.get("/health").json() == {
+        "status": "ok",
+        "model_loaded": False,
+        "auth_required": True,
+    }
+    assert c.get("/model", headers={"X-API-Key": "k"}).status_code == 503
+
+
+def test_websocket_learn_mode_with_resampling():
+    sr = 48_000
+    rng = np.random.default_rng(0)
+    t = np.arange(12 * sr) / sr
+    audio = (0.2 * np.sin(2 * np.pi * 150 * t) + 0.01 * rng.standard_normal(len(t))).astype("f4")
+
+    c = TestClient(create_app(Settings()))
+    with c.websocket_connect("/ws/stream") as ws:
+        ws.send_json({"mode": "learn", "sample_rate": sr, "learn_seconds": 8})
+        assert ws.receive_json() == {"type": "started", "mode": "learn"}
+        for i in range(0, len(audio), 12_000):  # 0.25 s chunks
+            ws.send_bytes(audio[i : i + 12_000].tobytes())
+        types = set()
+        while "score" not in types:
+            types.add(ws.receive_json()["type"])
+    assert {"learning", "ready", "score"} <= types
+
+
+def test_websocket_model_mode(predictor, toy_mimii):
+    audio, sr = sf.read(next((toy_mimii / "6_dB_pump/pump/id_00/abnormal").glob("*.wav")))
+    with client(predictor).websocket_connect("/ws/stream") as ws:
+        ws.send_json({"mode": "model", "sample_rate": sr})
+        assert ws.receive_json()["type"] == "started"
+        ws.send_bytes(audio.astype("<f4").tobytes())
+        msg = ws.receive_json()
+    assert msg["type"] == "score" and msg["time"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "hello",
+    [
+        {"mode": "learn", "sample_rate": 1},
+        {"mode": "dance", "sample_rate": 16_000},
+        {"mode": "model", "sample_rate": 16_000},  # no model loaded
+        {"sample_rate": 16_000},
+    ],
+)
+def test_websocket_rejects_bad_hello(hello):
+    with TestClient(create_app(Settings())).websocket_connect("/ws/stream") as ws:
+        ws.send_json(hello)
+        assert ws.receive_json()["type"] == "error"
+
+
+def test_websocket_requires_api_key():
+    c = TestClient(create_app(Settings(api_key="k")))
+    with c.websocket_connect("/ws/stream") as ws:
+        ws.send_json({"mode": "learn", "sample_rate": 16_000})
+        assert ws.receive_json() == {"type": "error", "message": "invalid or missing API key"}
+    with c.websocket_connect("/ws/stream") as ws:
+        ws.send_json({"mode": "learn", "sample_rate": 16_000, "api_key": "k"})
+        assert ws.receive_json()["type"] == "started"
+
+
+def test_websocket_rejects_foreign_origin():
+    from starlette.websockets import WebSocketDisconnect
+
+    c = TestClient(create_app(Settings()))
+    with (
+        pytest.raises(WebSocketDisconnect),
+        c.websocket_connect("/ws/stream", headers={"origin": "https://evil.example"}) as ws,
+    ):
+        ws.receive_json()

@@ -26,6 +26,7 @@ MODULES = (
     "echo.evaluation.localization",
     "echo.inference.predictor",
     "echo.inference.api",
+    "echo.inference.streaming",
 )
 
 

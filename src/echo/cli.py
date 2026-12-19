@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -96,11 +95,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
 
     from echo.inference.api import Settings, create_app
 
-    settings = (
-        Settings.from_env()
-        if args.model_dir is None
-        else Settings(model_dir=args.model_dir, api_key=os.environ.get("ECHO_API_KEY") or None)
-    )
+    settings = Settings.from_env(model_dir=args.model_dir)
+    log.info("dashboard: http://%s:%d", args.host, args.port)
     uvicorn.run(create_app(settings), host=args.host, port=args.port)
 
 
@@ -152,8 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--file", required=True)
     p.set_defaults(func=cmd_predict)
 
-    p = sub.add_parser("serve", help="start the HTTP API")
-    p.add_argument("--model-dir", help="defaults to $ECHO_MODEL_DIR")
+    p = sub.add_parser("serve", help="start the API and the live dashboard")
+    p.add_argument("--model-dir", help="defaults to $ECHO_MODEL_DIR; optional for live mode")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 only behind a firewall/proxy")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=cmd_serve)

@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo · live acoustic monitor</title>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #13171c; --line: #232a32; --text: #e6e9ed; --muted: #8b95a1;
+    --ok: #2dd4bf; --warn: #fbbf24; --bad: #f43f5e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
+  header span { color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px; align-items: end; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px;
+          text-transform: uppercase; letter-spacing: .6px; }
+  select, input, button { font: inherit; color: var(--text); background: #0f1317;
+          border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+  input[type=number] { width: 80px; }
+  button { cursor: pointer; background: var(--ok); color: #04201c; border: 0; font-weight: 600; padding: 8px 18px; }
+  button.stop { background: #2a3139; color: var(--text); }
+  button:disabled { opacity: .4; cursor: default; }
+  .hidden { display: none !important; }
+  .grid { display: grid; grid-template-columns: 280px 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .status { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  .state { font-size: 30px; font-weight: 700; letter-spacing: 1px; }
+  .state.idle { color: var(--muted); } .state.learning { color: var(--warn); }
+  .state.normal { color: var(--ok); } .state.anomaly { color: var(--bad); }
+  .bar { height: 6px; background: #0f1317; border-radius: 3px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: var(--warn); }
+  .metric { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .metric b { color: var(--text); font-weight: 600; }
+  canvas { width: 100%; display: block; border-radius: 6px; background: #07090b; }
+  h2 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .empty { color: var(--muted); padding: 12px 8px; }
+  .err { color: var(--bad); margin-top: 10px; min-height: 1em; }
+  footer { margin-top: 26px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ECHO</h1>
+    <span>live acoustic anomaly monitor</span>
+  </header>
+
+  <section class="panel controls">
+    <div>
+      <label for="source">Source</label>
+      <select id="source">
+        <option value="mic">Microphone</option>
+        <option value="file">Audio file</option>
+      </select>
+    </div>
+    <div id="file-box" class="hidden">
+      <label for="file">File</label>
+      <input id="file" type="file" accept="audio/*">
+    </div>
+    <div>
+      <label for="mode">Detector</label>
+      <select id="mode">
+        <option value="learn">Learn this machine</option>
+        <option value="model" disabled>Trained model</option>
+      </select>
+    </div>
+    <div id="learn-box">
+      <label for="learn">Learn for (s)</label>
+      <input id="learn" type="number" min="5" max="300" value="20">
+    </div>
+    <div id="key-box" class="hidden">
+      <label for="key">API key</label>
+      <input id="key" type="password" autocomplete="off">
+    </div>
+    <button id="start">Start</button>
+    <button id="stop" class="stop" disabled>Stop</button>
+  </section>
+  <div id="error" class="err"></div>
+
+  <section class="grid">
+    <div class="panel status">
+      <div id="state" class="state idle">IDLE</div>
+      <div id="progress" class="bar hidden"><div></div></div>
+      <div class="metric">score <b id="score">–</b></div>
+      <div class="metric">threshold <b id="threshold">–</b></div>
+      <div class="metric">listening <b id="elapsed">0.0 s</b></div>
+    </div>
+    <div class="panel">
+      <h2>Spectrogram</h2>
+      <canvas id="spec" width="800" height="200"></canvas>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <h2>Anomaly score (last 30 s)</h2>
+    <canvas id="timeline" width="1060" height="170"></canvas>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <h2>Detected anomalies</h2>
+    <table>
+      <thead><tr><th>Start</th><th>Duration</th><th>Peak score</th><th>Most affected frequencies</th></tr></thead>
+      <tbody id="events"><tr><td colspan="4" class="empty">Nothing yet.</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer>
+    Tip: point the microphone at something with a steady sound (a fan, a fridge, a laptop),
+    let it learn, then tap near it, change the fan speed or play a tone.
+    Audio is processed by your Echo server and never stored.
+  </footer>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const WINDOW_SECONDS = 30;
+const SEND_EVERY_SECONDS = 0.25;
+
+let ctx, ws, analyser, tapNode, mediaStream, fileSource;
+let points = [], events = [], threshold = null, started = 0, raf = 0;
+
+// ---- server capabilities ---------------------------------------------------
+fetch("/health").then((r) => r.json()).then((h) => {
+  if (h.model_loaded) $("mode").querySelector("[value=model]").disabled = false;
+  if (h.auth_required) $("key-box").classList.remove("hidden");
+});
+
+$("source").onchange = () => $("file-box").classList.toggle("hidden", $("source").value !== "file");
+$("mode").onchange = () => $("learn-box").classList.toggle("hidden", $("mode").value !== "learn");
+$("start").onclick = () => start().catch((e) => { showError(e.message || String(e)); stop(); });
+$("stop").onclick = () => stop();
+
+function showError(msg) { $("error").textContent = msg; }
+
+function setState(name, label) {
+  const el = $("state");
+  el.className = "state " + name;
+  el.textContent = label;
+}
+
+// ---- audio capture ---------------------------------------------------------
+// An AudioWorklet copies raw samples off the audio thread; they are batched
+// and sent to the server as float32 every SEND_EVERY_SECONDS.
+const TAP = `
+class Tap extends AudioWorkletProcessor {
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (ch) this.port.postMessage(ch.slice(0));
+    return true;
+  }
+}
+registerProcessor("tap", Tap);`;
+
+async function start() {
+  showError("");
+  points = []; events = []; threshold = null; renderEvents();
+  ctx = new AudioContext();
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: "text/javascript" })));
+
+  let source;
+  if ($("source").value === "mic") {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    source = ctx.createMediaStreamSource(mediaStream);
+  } else {
+    const file = $("file").files[0];
+    if (!file) throw new Error("choose an audio file first");
+    fileSource = ctx.createBufferSource();
+    fileSource.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    fileSource.connect(ctx.destination); // play it so you hear what is analysed
+    fileSource.onended = () => setTimeout(stop, 600);
+    source = fileSource;
+  }
+
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0;
+  analyser.maxDecibels = -10;
+  tapNode = new AudioWorkletNode(ctx, "tap", { channelCount: 1, channelCountMode: "explicit" });
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  source.connect(analyser);
+  source.connect(tapNode).connect(mute).connect(ctx.destination);
+
+  await openSocket();
+  let pending = [], pendingLength = 0;
+  const batch = Math.round(ctx.sampleRate * SEND_EVERY_SECONDS);
+  tapNode.port.onmessage = (e) => {
+    pending.push(e.data); pendingLength += e.data.length;
+    if (pendingLength < batch || ws.readyState !== WebSocket.OPEN) return;
+    const out = new Float32Array(pendingLength);
+    let offset = 0;
+    for (const part of pending) { out.set(part, offset); offset += part.length; }
+    ws.send(out.buffer);
+    pending = []; pendingLength = 0;
+  };
+
+  if (fileSource) fileSource.start();
+  started = performance.now();
+  $("start").disabled = true; $("stop").disabled = false;
+  raf = requestAnimationFrame(draw);
+}
+
+function openSocket() {
+  return new Promise((resolve, reject) => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws/stream`);
+    ws.onopen = () => ws.send(JSON.stringify({
+      mode: $("mode").value,
+      sample_rate: ctx.sampleRate,
+      learn_seconds: Number($("learn").value),
+      api_key: $("key").value || undefined,
+    }));
+    ws.onerror = () => reject(new Error("could not connect to the server"));
+    ws.onclose = () => { if ($("stop").disabled === false) stop(); };
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === "started") resolve();
+      else if (msg.type === "error") { showError(msg.message); reject(new Error(msg.message)); }
+      else handle(msg);
+    };
+    if ($("mode").value === "learn") setState("learning", "LEARNING");
+    else setState("normal", "LISTENING");
+  });
+}
+
+function stop() {
+  cancelAnimationFrame(raf);
+  if (ws && ws.readyState <= WebSocket.OPEN) ws.close();
+  if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
+  if (fileSource) { fileSource.onended = null; try { fileSource.stop(); } catch (_) {} }
+  if (ctx) ctx.close();
+  ctx = ws = mediaStream = fileSource = null;
+  closeEvent();
+  $("progress").classList.add("hidden");
+  $("start").disabled = false; $("stop").disabled = true;
+  setState("idle", "IDLE");
+}
+
+// ---- server messages -------------------------------------------------------
+function handle(msg) {
+  if (msg.type === "learning") {
+    $("progress").classList.remove("hidden");
+    $("progress").firstElementChild.style.width = (100 * msg.progress).toFixed(0) + "%";
+    setState("learning", `LEARNING ${(100 * msg.progress).toFixed(0)}%`);
+  } else if (msg.type === "ready") {
+    $("progress").classList.add("hidden");
+    threshold = msg.threshold;
+    $("threshold").textContent = threshold.toFixed(3);
+    setState("normal", "NORMAL");
+  } else if (msg.type === "score") {
+    threshold = msg.threshold;
+    $("threshold").textContent = threshold.toFixed(3);
+    $("score").textContent = msg.score.toFixed(3);
+    points.push(msg);
+    while (points.length && points[0].time < msg.time - WINDOW_SECONDS) points.shift();
+    trackEvent(msg);
+    setState(msg.alarm ? "anomaly" : "normal", msg.alarm ? "ANOMALY" : "NORMAL");
+  }
+}
+
+let current = null;
+function trackEvent(msg) {
+  if (msg.alarm && !current) {
+    current = { start: msg.time, end: msg.time, peak: msg.score, bands: msg.bands_hz };
+    events.unshift(current);
+  } else if (msg.alarm && current) {
+    current.end = msg.time;
+    if (msg.score > current.peak) { current.peak = msg.score; current.bands = msg.bands_hz; }
+  } else if (!msg.alarm) {
+    closeEvent();
+  }
+  renderEvents();
+}
+function closeEvent() { current = null; }
+
+function fmtHz(hz) { return hz >= 1000 ? (hz / 1000).toFixed(1) + " kHz" : Math.round(hz) + " Hz"; }
+
+function renderEvents() {
+  const body = $("events");
+  body.replaceChildren();
+  if (!events.length) {
+    const row = body.insertRow(); const cell = row.insertCell();
+    cell.colSpan = 4; cell.className = "empty"; cell.textContent = "Nothing yet.";
+    return;
+  }
+  for (const e of events.slice(0, 20)) {
+    const row = body.insertRow();
+    // textContent only: nothing from the network is ever inserted as HTML
+    row.insertCell().textContent = e.start.toFixed(1) + " s";
+    row.insertCell().textContent = Math.max(0.25, e.end - e.start).toFixed(2) + " s";
+    row.insertCell().textContent = e.peak.toFixed(3);
+    row.insertCell().textContent = (e.bands || []).map(fmtHz).join(", ") || "–";
+  }
+}
+
+// ---- drawing ---------------------------------------------------------------
+function colour(v) { // 0..1 -> dark blue, teal, yellow, white
+  const stops = [[7, 9, 11], [24, 40, 90], [20, 160, 150], [250, 200, 60], [255, 255, 255]];
+  const x = Math.min(0.999, Math.max(0, v)) * (stops.length - 1);
+  const i = Math.floor(x), f = x - i, a = stops[i], b = stops[i + 1];
+  return `rgb(${a.map((c, k) => Math.round(c + f * (b[k] - c))).join(",")})`;
+}
+
+function drawSpectrogram() {
+  const c = $("spec"), g = c.getContext("2d"), w = c.width, h = c.height;
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(bins);
+  g.drawImage(c, -2, 0);
+  const nyquist = ctx.sampleRate / 2;
+  for (let y = 0; y < h; y++) {
+    const hz = 30 * Math.pow(Math.min(nyquist, 12000) / 30, (h - y) / h); // log frequency axis
+    g.fillStyle = colour(bins[Math.round(hz / nyquist * (bins.length - 1))] / 255);
+    g.fillRect(w - 2, y, 2, 1);
+  }
+}
+
+function drawTimeline() {
+  const c = $("timeline"), g = c.getContext("2d"), w = c.width, h = c.height;
+  g.clearRect(0, 0, w, h);
+  if (!points.length) return;
+  const now = points[points.length - 1].time;
+  const scores = points.map((p) => p.score).concat(threshold ?? []);
+  let lo = Math.min(...scores), hi = Math.max(...scores);
+  const pad = (hi - lo) * 0.15 || 1; lo -= pad; hi += pad;
+  const X = (t) => w - ((now - t) / WINDOW_SECONDS) * w;
+  const Y = (s) => h - ((s - lo) / (hi - lo)) * h;
+
+  g.fillStyle = "rgba(244,63,94,0.18)";
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].alarm) g.fillRect(X(points[i - 1].time), 0, X(points[i].time) - X(points[i - 1].time) + 1, h);
+  }
+
+  if (threshold !== null) {
+    g.strokeStyle = "#fbbf24"; g.setLineDash([6, 6]); g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0, Y(threshold)); g.lineTo(w, Y(threshold)); g.stroke();
+    g.setLineDash([]);
+  }
+  g.strokeStyle = "#2dd4bf"; g.lineWidth = 2; g.beginPath();
+  points.forEach((p, i) => (i ? g.lineTo(X(p.time), Y(p.score)) : g.moveTo(X(p.time), Y(p.score))));
+  g.stroke();
+}
+
+function draw() {
+  if (!ctx) return;
+  drawSpectrogram();
+  drawTimeline();
+  $("elapsed").textContent = ((performance.now() - started) / 1000).toFixed(1) + " s";
+  raf = requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>

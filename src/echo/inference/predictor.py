@@ -6,10 +6,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-import librosa
-import numpy as np
-
 from echo.audio import AudioSource, Waveform
+from echo.features import mel_band_centres, top_bands
 from echo.models import TrainedModel, load_model
 from echo.models.scoring import Segment, find_segments, score_recording
 from echo.pipeline import featurize, load
@@ -86,14 +84,10 @@ class Predictor:
         detector = self.model.detector
         if not segments or not hasattr(detector, "band_scores"):
             return []
-        f = self.cfg.features
-        centres = librosa.mel_frequencies(
-            n_mels=f.n_mels + 2, fmin=f.fmin, fmax=min(f.fmax, self.cfg.audio.sample_rate / 2)
-        )[1:-1]
+        centres = mel_band_centres(self.cfg.features, self.cfg.audio.sample_rate)
         bands = detector.band_scores(spec)
         out = []
         for seg in segments:
             overlapping = (starts < seg.end) & (ends > seg.start)
-            profile = bands[overlapping].mean(axis=0)
-            out.append([round(float(centres[i]), 1) for i in np.argsort(profile)[::-1][:top_k]])
+            out.append(top_bands(bands[overlapping].mean(axis=0), centres, top_k))
         return out

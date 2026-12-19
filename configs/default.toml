@@ -1,0 +1,21 @@
+# Default experiment settings. Values match the dataclass defaults in
+# src/echo/config.py; copy this file to try other settings.
+seed = 0
+
+[audio]
+sample_rate = 16000
+channel = 0          # MIMII is 8-channel; -1 averages all channels
+max_duration = 60.0
+
+[window]
+seconds = 1.0
+hop_seconds = 0.5
+
+[features]
+n_fft = 1024
+hop_length = 512
+n_mels = 64
+fmin = 0.0
+fmax = 8000.0
+n_mfcc = 20
+representation = "log_mel"

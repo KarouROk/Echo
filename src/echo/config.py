@@ -38,10 +38,18 @@ class FeatureConfig:
 
 
 @dataclass(frozen=True)
+class ScoringConfig:
+    aggregation: str = "mean"  # clip score from window scores: "mean" or "max"
+    clip_quantile: float = 0.95  # of validation clip scores -> clip threshold
+    window_quantile: float = 0.99  # of validation window scores -> window threshold
+
+
+@dataclass(frozen=True)
 class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
     features: FeatureConfig = field(default_factory=FeatureConfig)
+    scoring: ScoringConfig = field(default_factory=ScoringConfig)
     seed: int = 0
 
     def to_dict(self) -> dict[str, Any]:

@@ -19,3 +19,8 @@ fmin = 0.0
 fmax = 8000.0
 n_mfcc = 20
 representation = "log_mel"
+
+[scoring]
+aggregation = "mean"      # clip score = mean or max of window scores
+clip_quantile = 0.95      # thresholds are quantiles of validation (normal) scores
+window_quantile = 0.99

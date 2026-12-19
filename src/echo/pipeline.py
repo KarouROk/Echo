@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from pathlib import Path
+
 import numpy as np
+from joblib import Parallel, delayed
 
 from echo.audio import AudioSource, Waveform, Windows, load_audio, segment
 from echo.config import Config
@@ -22,3 +26,14 @@ def featurize(wave: Waveform, cfg: Config) -> tuple[Windows, np.ndarray]:
     """Window a waveform and return its log-Mel tensor (n_windows, n_mels, t)."""
     windows = segment(wave.samples, wave.sample_rate, cfg.window.seconds, cfg.window.hop_seconds)
     return windows, log_mel(windows.frames, wave.sample_rate, cfg.features)
+
+
+def featurize_file(path: Path, cfg: Config) -> tuple[Windows, np.ndarray]:
+    return featurize(load(path, cfg), cfg)
+
+
+def featurize_files(
+    paths: Sequence[Path], cfg: Config, n_jobs: int = 1
+) -> list[tuple[Windows, np.ndarray]]:
+    """Featurize many recordings, optionally in parallel processes."""
+    return Parallel(n_jobs=n_jobs)(delayed(featurize_file)(p, cfg) for p in paths)

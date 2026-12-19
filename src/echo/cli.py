@@ -50,15 +50,31 @@ def cmd_train(args: argparse.Namespace) -> None:
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
+    from echo.datasets.synthetic import read_events
     from echo.evaluation.run import evaluate
 
     recordings = mimii.read_manifest(args.manifest)
-    report = evaluate(Path(args.model_dir), recordings, Path(args.root), args.jobs)
+    events = read_events(args.events) if args.events else None
+    report = evaluate(Path(args.model_dir), recordings, Path(args.root), events, args.jobs)
     text = json.dumps(report, indent=2)
     print(text)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text)
+
+
+def cmd_make_synthetic(args: argparse.Namespace) -> None:
+    from echo.datasets.synthetic import make_dataset
+
+    events = make_dataset(
+        args.out,
+        n_machines=args.machines,
+        n_normal=args.normal,
+        n_abnormal=args.abnormal,
+        seconds=args.seconds,
+        seed=args.seed,
+    )
+    log.info("wrote %s with %d injected faults", args.out, len(events))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,9 +103,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model-dir", required=True)
     p.add_argument("--manifest", required=True)
     p.add_argument("--root", required=True)
+    p.add_argument("--events", help="events.csv with fault times, enables localisation metrics")
     p.add_argument("--out", help="also write the JSON report here")
     p.add_argument("--jobs", type=int, default=1)
     p.set_defaults(func=cmd_evaluate)
+
+    p = sub.add_parser("make-synthetic", help="generate machine audio with timed faults")
+    p.add_argument("--out", required=True)
+    p.add_argument("--machines", type=int, default=2)
+    p.add_argument("--normal", type=int, default=60, help="normal clips per machine")
+    p.add_argument("--abnormal", type=int, default=20, help="faulty clips per machine")
+    p.add_argument("--seconds", type=float, default=10.0)
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(func=cmd_make_synthetic)
 
     return parser
 

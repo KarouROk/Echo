@@ -121,6 +121,7 @@ dependencies = [
     { name = "librosa" },
     { name = "numpy" },
     { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "soundfile" },
 ]
 
@@ -136,6 +137,7 @@ requires-dist = [
     { name = "librosa", specifier = ">=0.10" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "scikit-learn", specifier = ">=1.4" },
+    { name = "scipy", specifier = ">=1.11" },
     { name = "soundfile", specifier = ">=0.12" },
 ]
 

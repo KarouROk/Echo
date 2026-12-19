@@ -1,6 +1,6 @@
 [project]
 name = "echo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Industrial acoustic anomaly detection"
 readme = "README.md"
 license = "Apache-2.0"
@@ -25,6 +25,7 @@ echo-ad = "echo.cli:main"
 [dependency-groups]
 dev = [
     "httpx>=0.27",
+    "matplotlib>=3.8",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

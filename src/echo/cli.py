@@ -97,7 +97,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
 
     settings = Settings.from_env(model_dir=args.model_dir)
     log.info("dashboard: http://%s:%d", args.host, args.port)
-    uvicorn.run(create_app(settings), host=args.host, port=args.port)
+    # ws_max_size: uvicorn drops WebSocket frames over 1 MiB before they reach the app
+    uvicorn.run(create_app(settings), host=args.host, port=args.port, ws_max_size=1 << 20)
 
 
 def build_parser() -> argparse.ArgumentParser:

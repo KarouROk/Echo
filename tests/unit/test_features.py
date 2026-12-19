@@ -16,7 +16,7 @@ def test_log_mel_shape():
     cfg = FeatureConfig()
     frames = np.stack([tone(440), tone(2000), tone(5000)])
     spec = log_mel(frames, SR, cfg)
-    assert spec.shape == (3, cfg.n_mels, 1 + SR // cfg.hop_length)
+    assert spec.shape == (3, cfg.n_mels, 1 + (SR - cfg.n_fft) // cfg.hop_length)
     assert spec.dtype == np.float32
 
 

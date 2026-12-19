@@ -6,7 +6,7 @@ Windows overlap, so every instant is seen by several windows. Each window
 contributes one score per spectrogram frame (a baseline repeats its single
 window score; the autoencoder has a real per-frame reconstruction error).
 Contributions are averaged on a regular time grid, giving a timeline whose
-resolution is the spectrogram hop (32 ms by default) instead of the window
+resolution is one spectrogram frame (about 33 ms by default) instead of the window
 hop. Thresholding that timeline yields the anomalous segments.
 """
 

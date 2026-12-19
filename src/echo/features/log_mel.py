@@ -14,6 +14,10 @@ def log_mel(frames: np.ndarray, sample_rate: int, cfg: FeatureConfig) -> np.ndar
     ``frames`` has shape (n_windows, n_samples); the result has shape
     (n_windows, n_mels, n_time_frames). The dB scale is absolute (ref=1, no
     ``top_db`` clipping) so a machine getting louder is visible to the models.
+
+    ``center=False``: frames lie entirely inside the window. With centring,
+    the first and last frames are half zero-padding, which the autoencoder
+    reconstructs badly and which showed up as false peaks at clip edges.
     """
     mel = librosa.feature.melspectrogram(
         y=frames,
@@ -24,6 +28,7 @@ def log_mel(frames: np.ndarray, sample_rate: int, cfg: FeatureConfig) -> np.ndar
         fmin=cfg.fmin,
         fmax=min(cfg.fmax, sample_rate / 2),
         power=2.0,
+        center=False,
     )
     return librosa.power_to_db(mel, ref=1.0, top_db=None).astype(np.float32)
 

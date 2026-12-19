@@ -1,118 +1,84 @@
-# Echo architecture
+# Architecture
 
-This document defines the intended responsibilities of the initial package layout. The modules are architectural placeholders at this stage; they do not yet perform audio or ML operations.
-
-## End-to-end flow
+## Data flow
 
 ```text
-MIMII files and metadata
-        │
-        ▼
-Dataset inventory and split definitions
-        │
-        ▼
-Audio loading and validation
-        │
-        ▼
-Window segmentation
-        │
-        ▼
-Feature representation (MFCC / Log-Mel)
-        │
-        ├───────────────┐
-        ▼               ▼
-Isolation Forest   Convolutional autoencoder
-        │               │
-        └───────┬───────┘
-                ▼
-         Window anomaly scores
-                │
-                ▼
-       Evaluation and localisation
-                │
-                ▼
-        Prediction interface / API
+recordings (MIMII or synthetic)
+    │  datasets.mimii.discover / split          -> manifest CSV (train / val / test)
+    ▼
+pipeline.load                                    mono float32, fixed sample rate
+    ▼
+audio.segmentation.segment                       1 s windows, 0.5 s hop, last window end-aligned
+    ▼
+features.log_mel                                 (n_windows, 64 mels, 30 frames), absolute dB
+    ▼
+detector.window_scores / frame_scores / band_scores
+    ▼
+models.scoring.score_recording                   clip score + ~33 ms timeline
+    ▼
+models.scoring.find_segments                     anomalous [start, end) segments
 ```
 
-## Package responsibilities
+`echo.pipeline` is the only place where audio is turned into features. Training, evaluation, the predictor and the streaming detector all call it (or `features.log_mel` with the same config), so the preprocessing can't drift between training and serving.
 
-### `datasets/`
+## Packages
 
-Dataset-specific discovery and metadata rules. `mimii.py` will translate the chosen MIMII directory layout into a consistent inventory of recordings and labels. It should not implement signal processing or model training.
+| Package | Responsibility |
+|---|---|
+| `audio/` | decoding, channel selection, resampling, validation, windowing |
+| `datasets/` | MIMII discovery, the split protocol, manifest I/O, synthetic fault generation |
+| `features/` | log-Mel, MFCC, per-window summary vectors, mel band frequencies |
+| `models/` | detectors behind one small interface, plus all scoring logic |
+| `training/` | fitting, threshold calibration and saving model directories |
+| `evaluation/` | clip metrics (AUC, pAUC, F1) and localisation metrics |
+| `inference/` | predictor, streaming detector, live profile, FastAPI app, dashboard |
 
-### `audio/`
+## Detector interface
 
-Operations on waveform data before feature representation:
+Every detector implements:
 
-- `io.py`: read recordings, validate file metadata and make sample-rate behaviour explicit.
-- `segmentation.py`: split a waveform into time windows, with defined window length and hop length.
+```python
+window_scores(log_mel_db) -> (n_windows,)        # required
+frame_scores(log_mel_db)  -> (n_windows, n_frames)   # optional, finer localisation
+band_scores(log_mel_db)   -> (n_windows, n_mels)     # optional, explanations
+save(out_dir) / load(weights, ...)
+```
 
-This package is not responsible for MFCC or Log-Mel transforms.
+The baselines only provide `window_scores`; the scoring code repeats that score over the window's frames. The autoencoder provides all three from its squared reconstruction error map.
 
-### `features/`
+## Localisation
 
-Convert audio windows into numerical representations usable by models:
+Windows overlap, so each instant is covered by several of them. `score_timeline` places each window's frame scores on a common grid (one cell per spectrogram frame, about 33 ms) and averages every contribution that lands in a cell. The timeline is median-filtered (0.25 s) and compared with the frame threshold; runs above it become segments, merged across gaps under 0.1 s and dropped if shorter than 0.1 s.
 
-- `mfcc.py`: MFCC extraction and its parameters.
-- `log_mel.py`: Log-Mel spectrogram extraction and its parameters.
+## Thresholds
 
-The same configuration and transformation logic must be used consistently during training and inference.
+Both thresholds are quantiles of scores on the **validation** split, which only contains normal clips:
 
-### `models/`
+- clip threshold: 95th percentile of validation clip scores
+- frame threshold: 99th percentile of validation timeline values
 
-Model definitions and model-specific scoring:
+The test split is used for evaluation only.
 
-- `isolation_forest.py`: scikit-learn baseline wrapper and its expected input shape.
-- `autoencoder.py`: PyTorch convolutional autoencoder architecture.
-- `scoring.py`: convert model outputs into a documented anomaly score convention.
+## Model directory
 
-A model definition should not decide which files belong to train, validation or test sets.
+```text
+config.json     full Config used for training
+metadata.json   kind, thresholds, training summary, library versions, weights SHA-256
+model.joblib    (baselines)  or  model.pt (autoencoder state dict)
+```
 
-### `training/`
+`artifacts.read_artifact` checks the checksum before anything is deserialised.
 
-Training orchestration:
+## Streaming
 
-- `baseline.py`: fit and persist the Isolation Forest baseline.
-- `autoencoder.py`: training loop, optimisation, checkpoint selection and reproducibility for the autoencoder.
+`StreamingDetector` buffers incoming samples and scores each full window as soon as it is available, advancing by the hop. The per-window decision goes through `Alarm`, which needs 2 consecutive windows above threshold to raise and 4 below to clear.
 
-Training code coordinates datasets, features and models; it should not duplicate low-level audio loading or feature extraction.
+`LiveSession` wraps this for learn mode: it records `learn_seconds` of audio, fits a `LiveProfile` (per-band Gaussian on level-normalised summary vectors) on the first 70% and sets the threshold to 1.5× the highest score on the remaining 30%.
 
-### `evaluation/`
+## Design rules
 
-Measure model behaviour on held-out data:
-
-- `metrics.py`: dataset-level metrics and summary calculations.
-- `localization.py`: compare window-level scores with known anomalous time regions where labels permit.
-
-Evaluation must use held-out data and report the split and metric definitions. Do not tune on the test set.
-
-### `inference/`
-
-Use the trained artefacts to score new recordings:
-
-- `predictor.py`: coordinate loading, segmentation, feature extraction and model scoring for one recording.
-- `api.py`: future FastAPI application entry point. The API should call the predictor rather than reimplement ML logic.
-
-### `tests/`
-
-Tests mirror the application boundaries. Unit tests should cover deterministic components; integration tests can later check a small, legally usable fixture through multiple stages. Large MIMII files and model checkpoints should not be committed as test fixtures.
-
-## Key design rules
-
-1. **One preprocessing path:** training and inference must share the same audio and feature transformations.
-2. **Explicit units:** represent sample rate in samples/second, window and hop lengths in seconds or samples with clear names, and scores with a documented direction.
-3. **No data leakage:** split recordings deliberately before fitting transforms or models that learn from data.
-4. **Reproducibility:** record dataset subset, split, parameters, random seeds, software versions and model artefact identifiers.
-5. **Small interfaces:** pass arrays and metadata between stages; avoid a large framework or plugin architecture before it is needed.
-6. **Honest evaluation:** report measured values only, with the evaluation protocol beside them.
-
-## Important open decisions
-
-These decisions should be made after inspecting MIMII, not guessed in advance:
-
-- Which machine category and section to start with.
-- Whether to keep the original sample rate or resample, and to what rate.
-- Window duration and overlap.
-- MFCC versus Log-Mel parameters.
-- Normal-only training split and validation strategy.
-- Score aggregation and threshold selection.
+1. One preprocessing path for training and inference.
+2. Higher score = more anomalous, everywhere.
+3. Models are fitted on normal training clips only; thresholds come from normal validation clips; test is for reporting.
+4. Every model directory is self-describing (config, thresholds, versions, checksum).
+5. Report measured numbers only, with the protocol that produced them.

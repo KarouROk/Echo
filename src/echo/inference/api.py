@@ -31,13 +31,14 @@ from fastapi import (
     FastAPI,
     File,
     HTTPException,
+    Request,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
     status,
 )
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 
 from echo import __version__
@@ -56,6 +57,7 @@ _HELLO_TIMEOUT = 10.0  # seconds to send the first WebSocket message
 # WebSocket close codes (RFC 6455)
 _POLICY_VIOLATION = 1008
 _TOO_BIG = 1009
+_TRY_AGAIN_LATER = 1013
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class Settings:
     api_key: str | None = None
     max_upload_bytes: int = 10 * 1024 * 1024
     max_stream_seconds: float = 30 * 60
+    max_streams: int = 4  # concurrent WebSocket sessions
     allowed_origins: tuple[str, ...] = ()
 
     @classmethod
@@ -122,6 +125,19 @@ def create_app(settings: Settings, predictor: Predictor | None = None) -> FastAP
 
     app = FastAPI(title="Echo", version=__version__, description="Acoustic anomaly detection")
     protected = [Depends(require_key)]
+    active_streams = 0
+
+    @app.middleware("http")
+    async def limit_body_size(request: Request, call_next):
+        """Refuse oversized uploads from the header, before the body is spooled to disk."""
+        if request.method == "POST":
+            length = request.headers.get("content-length")
+            if length is None:
+                return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+            # multipart framing adds a little on top of the file itself
+            if not length.isdigit() or int(length) > settings.max_upload_bytes + 64 * 1024:
+                return JSONResponse({"detail": "upload too large"}, status_code=413)
+        return await call_next(request)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def dashboard() -> str:
@@ -166,12 +182,23 @@ def create_app(settings: Settings, predictor: Predictor | None = None) -> FastAP
         3. server replies with JSON messages: ``learning`` (progress),
            ``ready`` (threshold) and ``score`` (one per scored window)
         """
+        nonlocal active_streams
         if not origin_allowed(
             ws.headers.get("origin"), ws.headers.get("host"), settings.allowed_origins
         ):
             await ws.close(code=_POLICY_VIOLATION)
             return
-        await ws.accept()
+        if active_streams >= settings.max_streams:
+            await ws.close(code=_TRY_AGAIN_LATER)
+            return
+        active_streams += 1
+        try:
+            await ws.accept()
+            await _serve_stream(ws)
+        finally:
+            active_streams -= 1
+
+    async def _serve_stream(ws: WebSocket) -> None:
 
         try:
             hello = await asyncio.wait_for(ws.receive_json(), timeout=_HELLO_TIMEOUT)

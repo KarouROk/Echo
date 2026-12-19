@@ -156,3 +156,23 @@ def test_websocket_rejects_foreign_origin():
         c.websocket_connect("/ws/stream", headers={"origin": "https://evil.example"}) as ws,
     ):
         ws.receive_json()
+
+
+def test_upload_rejected_from_content_length(predictor):
+    c = client(predictor, max_upload_bytes=1000)
+    r = c.post("/predict", content=b"x" * 10, headers={"content-length": str(10**9)})
+    assert r.status_code == 413
+
+
+def test_concurrent_stream_limit():
+    from starlette.websockets import WebSocketDisconnect
+
+    c = TestClient(create_app(Settings(max_streams=1)))
+    with c.websocket_connect("/ws/stream") as first:
+        first.send_json({"mode": "learn", "sample_rate": 16_000})
+        assert first.receive_json()["type"] == "started"
+        with pytest.raises(WebSocketDisconnect), c.websocket_connect("/ws/stream") as second:
+            second.receive_json()
+    with c.websocket_connect("/ws/stream") as again:  # slot freed after disconnect
+        again.send_json({"mode": "learn", "sample_rate": 16_000})
+        assert again.receive_json()["type"] == "started"

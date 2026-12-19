@@ -1,10 +1,9 @@
 # Local data
 
-Place datasets here for local development. Large data files are excluded from Git.
+Datasets live here and are excluded from Git.
 
-- `raw/`: original dataset files; do not edit in place.
-- `interim/`: intermediate validated or transformed data.
-- `processed/`: derived windows and feature representations.
-- `splits/`: local split manifests and dataset inventories where appropriate.
+- `raw/`: original downloads (e.g. `raw/mimii/`); never edited in place.
+- `synthetic/`: output of `echo-ad make-synthetic`.
+- `splits/`: manifest CSVs written by `echo-ad split`.
 
-See [`../docs/dataset.md`](../docs/dataset.md) before obtaining MIMII.
+See [`../docs/dataset.md`](../docs/dataset.md).

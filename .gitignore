@@ -48,6 +48,9 @@ data/processed/
 artifacts/checkpoints/
 artifacts/experiments/
 artifacts/predictions/
+artifacts/models/
+artifacts/benchmark/
+data/synthetic/
 .ruff_cache/
 .mypy_cache/
 

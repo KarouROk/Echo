@@ -3,7 +3,11 @@ import json
 import pytest
 
 from echo.cli import main
+from echo.config import AutoencoderConfig, Config
+from echo.datasets.mimii import read_manifest
+from echo.evaluation.run import evaluate
 from echo.models import load_model
+from echo.training.autoencoder import train_autoencoder
 
 
 @pytest.mark.parametrize("model", ["isolation_forest", "gmm"])
@@ -36,3 +40,18 @@ def test_tampered_weights_are_refused(toy_mimii, tmp_path):
         f.write(b"\x00")
     with pytest.raises(ValueError, match="checksum"):
         load_model(model_dir)
+
+
+def test_autoencoder_pipeline(toy_mimii, tmp_path):
+    manifest = tmp_path / "split.csv"
+    main(["split", "--root", str(toy_mimii), "--out", str(manifest), "--val-fraction", "0.25"])
+    recordings = read_manifest(manifest)
+    cfg = Config(autoencoder=AutoencoderConfig(epochs=3, base_channels=8, latent_channels=4))
+
+    model_dir = train_autoencoder(recordings, toy_mimii, cfg, tmp_path / "ae", device="cpu")
+    meta = json.loads((model_dir / "metadata.json").read_text())
+    assert meta["kind"] == "autoencoder"
+    assert len(meta["history"]) == 3
+
+    report = evaluate(model_dir, recordings, toy_mimii)
+    assert 0.0 <= report["clip"]["auc"] <= 1.0

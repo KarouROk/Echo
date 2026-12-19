@@ -48,11 +48,23 @@ class ScoringConfig:
 
 
 @dataclass(frozen=True)
+class AutoencoderConfig:
+    base_channels: int = 32
+    latent_channels: int = 16
+    epochs: int = 40
+    batch_size: int = 128
+    learning_rate: float = 1e-3
+    weight_decay: float = 1e-5
+    patience: int = 5  # epochs without validation improvement before stopping
+
+
+@dataclass(frozen=True)
 class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
     features: FeatureConfig = field(default_factory=FeatureConfig)
     scoring: ScoringConfig = field(default_factory=ScoringConfig)
+    autoencoder: AutoencoderConfig = field(default_factory=AutoencoderConfig)
     seed: int = 0
 
     def to_dict(self) -> dict[str, Any]:

@@ -10,6 +10,7 @@ import numpy as np
 
 from echo.artifacts import read_artifact
 from echo.config import Config
+from echo.models.autoencoder import AutoencoderDetector
 from echo.models.baselines import GMMDetector, IsolationForestDetector
 
 
@@ -25,6 +26,7 @@ class Detector(Protocol):
 DETECTORS = {
     IsolationForestDetector.kind: IsolationForestDetector,
     GMMDetector.kind: GMMDetector,
+    AutoencoderDetector.kind: AutoencoderDetector,
 }
 
 
@@ -45,4 +47,8 @@ def load_model(model_dir: str | Path) -> TrainedModel:
         cls = DETECTORS[meta["kind"]]
     except KeyError:
         raise ValueError(f"unknown model kind: {meta.get('kind')!r}") from None
-    return TrainedModel(cfg, meta, cls.load(weights, cfg.features))
+    if cls is AutoencoderDetector:
+        detector = cls.load(weights, cfg.features, cfg.autoencoder)
+    else:
+        detector = cls.load(weights, cfg.features)
+    return TrainedModel(cfg, meta, detector)

@@ -41,11 +41,17 @@ def cmd_split(args: argparse.Namespace) -> None:
 
 
 def cmd_train(args: argparse.Namespace) -> None:
-    from echo.training.baseline import train_baseline
-
     recordings = _single_group(mimii.read_manifest(args.manifest))
     cfg = _config(args.config)
-    out = train_baseline(recordings, Path(args.root), cfg, Path(args.out), args.model, args.jobs)
+    root, out_dir = Path(args.root), Path(args.out)
+    if args.model == "autoencoder":
+        from echo.training.autoencoder import train_autoencoder
+
+        out = train_autoencoder(recordings, root, cfg, out_dir, args.jobs, args.device)
+    else:
+        from echo.training.baseline import train_baseline
+
+        out = train_baseline(recordings, root, cfg, out_dir, args.model, args.jobs)
     log.info("saved model to %s", out)
 
 
@@ -94,7 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--manifest", required=True)
     p.add_argument("--root", required=True)
     p.add_argument("--out", required=True, help="model directory to create")
-    p.add_argument("--model", default="isolation_forest", help="isolation_forest or gmm")
+    p.add_argument(
+        "--model", default="isolation_forest", help="isolation_forest, gmm or autoencoder"
+    )
+    p.add_argument("--device", help="torch device for the autoencoder (default: auto)")
     p.add_argument("--config", help="TOML config (defaults to built-in values)")
     p.add_argument("--jobs", type=int, default=1, help="parallel feature extraction")
     p.set_defaults(func=cmd_train)

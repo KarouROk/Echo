@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -83,6 +84,26 @@ def cmd_make_synthetic(args: argparse.Namespace) -> None:
     log.info("wrote %s with %d injected faults", args.out, len(events))
 
 
+def cmd_predict(args: argparse.Namespace) -> None:
+    from echo.inference import Predictor
+
+    prediction = Predictor.from_dir(args.model_dir).predict(Path(args.file))
+    print(json.dumps(prediction.to_dict(), indent=2))
+
+
+def cmd_serve(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from echo.inference.api import Settings, create_app
+
+    settings = (
+        Settings.from_env()
+        if args.model_dir is None
+        else Settings(model_dir=args.model_dir, api_key=os.environ.get("ECHO_API_KEY") or None)
+    )
+    uvicorn.run(create_app(settings), host=args.host, port=args.port)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="echo-ad", description=__doc__)
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -125,6 +146,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=float, default=10.0)
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_make_synthetic)
+
+    p = sub.add_parser("predict", help="score one audio file and print JSON")
+    p.add_argument("--model-dir", required=True)
+    p.add_argument("--file", required=True)
+    p.set_defaults(func=cmd_predict)
+
+    p = sub.add_parser("serve", help="start the HTTP API")
+    p.add_argument("--model-dir", help="defaults to $ECHO_MODEL_DIR")
+    p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 only behind a firewall/proxy")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(func=cmd_serve)
 
     return parser
 

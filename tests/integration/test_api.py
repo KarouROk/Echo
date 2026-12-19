@@ -1,0 +1,79 @@
+import io
+
+import numpy as np
+import pytest
+import soundfile as sf
+from fastapi.testclient import TestClient
+
+from echo.cli import main
+from echo.inference import Predictor
+from echo.inference.api import Settings, create_app
+
+
+@pytest.fixture(scope="module")
+def model_dir(toy_mimii, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("api")
+    manifest = tmp / "split.csv"
+    main(["split", "--root", str(toy_mimii), "--out", str(manifest), "--val-fraction", "0.25"])
+    main(["train", "--manifest", str(manifest), "--root", str(toy_mimii),
+          "--out", str(tmp / "model"), "--model", "gmm"])  # fmt: skip
+    return tmp / "model"
+
+
+@pytest.fixture(scope="module")
+def predictor(model_dir):
+    return Predictor.from_dir(model_dir)
+
+
+def wav_bytes(seconds: float = 2.0, sr: int = 16_000) -> bytes:
+    buf = io.BytesIO()
+    t = np.arange(int(seconds * sr)) / sr
+    sf.write(buf, 0.1 * np.sin(2 * np.pi * 120 * t), sr, format="WAV")
+    return buf.getvalue()
+
+
+def client(predictor, **settings) -> TestClient:
+    return TestClient(create_app(Settings(model_dir="unused", **settings), predictor))
+
+
+def test_predictor_on_anomalous_file(predictor, toy_mimii):
+    path = next((toy_mimii / "6_dB_pump/pump/id_00/abnormal").glob("*.wav"))
+    result = predictor.predict(path).to_dict()
+    assert result["is_anomalous"]
+    assert result["duration"] == pytest.approx(3.0)
+    assert len(result["windows"]) == 5
+    assert result["segments"] and result["segments"][0]["top_bands_hz"] == []
+
+
+def test_health_and_model(predictor):
+    c = client(predictor)
+    assert c.get("/health").json() == {"status": "ok"}
+    info = c.get("/model").json()
+    assert info["kind"] == "gmm"
+    assert set(info["thresholds"]) == {"clip", "frame"}
+
+
+def test_predict_upload(predictor):
+    r = client(predictor).post("/predict", files={"file": ("a.wav", wav_bytes(), "audio/wav")})
+    assert r.status_code == 200
+    body = r.json()
+    assert {"clip_score", "is_anomalous", "segments", "windows"} <= set(body)
+
+
+def test_predict_rejects_non_audio(predictor):
+    r = client(predictor).post("/predict", files={"file": ("a.wav", b"hello", "audio/wav")})
+    assert r.status_code == 422
+
+
+def test_predict_rejects_large_upload(predictor):
+    c = client(predictor, max_upload_bytes=1000)
+    r = c.post("/predict", files={"file": ("a.wav", wav_bytes(), "audio/wav")})
+    assert r.status_code == 413
+
+
+def test_api_key_required_when_configured(predictor):
+    c = client(predictor, api_key="s3cret")
+    assert c.get("/health").status_code == 200  # health stays open for probes
+    assert c.get("/model").status_code == 401
+    assert c.get("/model", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert c.get("/model", headers={"X-API-Key": "s3cret"}).status_code == 200

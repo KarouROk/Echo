@@ -14,6 +14,7 @@ class Windows:
     frames: np.ndarray  # (n_windows, window_samples)
     starts: np.ndarray  # start time of each window, in seconds
     window_seconds: float
+    duration: float  # of the whole signal, seconds
 
     def __len__(self) -> int:
         return len(self.frames)
@@ -50,4 +51,4 @@ def segment(
 
     starts = window_starts(len(samples), window, hop)
     frames = np.stack([samples[s : s + window] for s in starts])
-    return Windows(frames, starts / sample_rate, window / sample_rate)
+    return Windows(frames, starts / sample_rate, window / sample_rate, len(samples) / sample_rate)

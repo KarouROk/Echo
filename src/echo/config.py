@@ -41,7 +41,10 @@ class FeatureConfig:
 class ScoringConfig:
     aggregation: str = "mean"  # clip score from window scores: "mean" or "max"
     clip_quantile: float = 0.95  # of validation clip scores -> clip threshold
-    window_quantile: float = 0.99  # of validation window scores -> window threshold
+    frame_quantile: float = 0.99  # of validation timeline scores -> frame threshold
+    smoothing_seconds: float = 0.25  # median filter on the score timeline
+    min_segment_seconds: float = 0.1  # shorter detections are dropped
+    merge_gap_seconds: float = 0.1  # detections closer than this are merged
 
 
 @dataclass(frozen=True)

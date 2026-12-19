@@ -23,4 +23,7 @@ representation = "log_mel"
 [scoring]
 aggregation = "mean"      # clip score = mean or max of window scores
 clip_quantile = 0.95      # thresholds are quantiles of validation (normal) scores
-window_quantile = 0.99
+frame_quantile = 0.99
+smoothing_seconds = 0.25  # median filter over the score timeline
+min_segment_seconds = 0.1
+merge_gap_seconds = 0.1

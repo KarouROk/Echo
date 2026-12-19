@@ -11,8 +11,7 @@ import numpy as np
 from echo.datasets.mimii import Recording, resolve, select
 from echo.evaluation.metrics import detection_metrics
 from echo.models import load_model
-from echo.models.scoring import aggregate
-from echo.pipeline import featurize_files
+from echo.pipeline import featurize_files, score_features
 
 log = logging.getLogger(__name__)
 
@@ -27,12 +26,8 @@ def evaluate(
 
     log.info("scoring %d test recordings", len(test))
     features = featurize_files([resolve(root, r) for r in test], model.cfg, n_jobs)
-    scores = np.array(
-        [
-            aggregate(model.detector.window_scores(spec), model.cfg.scoring.aggregation)
-            for _, spec in features
-        ]
-    )
+    scored = score_features(model.detector, features, model.cfg)
+    scores = np.array([r.clip_score for r in scored])
     labels = np.array([r.is_anomalous for r in test], dtype=int)
 
     return {

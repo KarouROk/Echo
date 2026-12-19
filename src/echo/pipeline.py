@@ -11,6 +11,7 @@ from joblib import Parallel, delayed
 from echo.audio import AudioSource, Waveform, Windows, load_audio, segment
 from echo.config import Config
 from echo.features import log_mel
+from echo.models.scoring import ScoredRecording, score_recording
 
 
 def load(source: AudioSource, cfg: Config) -> Waveform:
@@ -37,3 +38,13 @@ def featurize_files(
 ) -> list[tuple[Windows, np.ndarray]]:
     """Featurize many recordings, optionally in parallel processes."""
     return Parallel(n_jobs=n_jobs)(delayed(featurize_file)(p, cfg) for p in paths)
+
+
+def score_features(
+    detector, features: Sequence[tuple[Windows, np.ndarray]], cfg: Config
+) -> list[ScoredRecording]:
+    """Score featurized recordings: window scores, clip score and timeline."""
+    return [
+        score_recording(detector, w.starts, w.window_seconds, spec, w.duration, cfg.scoring)
+        for w, spec in features
+    ]

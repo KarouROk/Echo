@@ -23,7 +23,7 @@ def test_split_train_evaluate(toy_mimii, tmp_path, model):
     assert metrics["auc"] > 0.9  # the injected whine is easy to spot
 
     loaded = load_model(model_dir)
-    assert set(loaded.thresholds) == {"clip", "window"}
+    assert set(loaded.thresholds) == {"clip", "frame"}
 
 
 def test_tampered_weights_are_refused(toy_mimii, tmp_path):
